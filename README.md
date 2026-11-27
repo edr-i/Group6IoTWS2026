@@ -4,3 +4,17 @@
 - Ghada Ahmed
 - Razdobreev Anatolii
 - Moritz Taferner
+
+
+## proposal
+
+- Edri: Edge
+- Ghada: Agent
+- Anatolii: Network
+- Moritz: Node
+
+Hardware list - Moritz
+
+Scenario - Edri
+
+Architecture - together
