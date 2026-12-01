@@ -1,19 +1,38 @@
 #include <Arduino.h>
+#include <Wire.h>
 
-#include "coap_server.h"
-#include "i2c_bus.h"
-#include "node_config.h"
+#include "sensor.h"
+#include "relay.h"
+#include "wifi_manager.h"
 
-void setup()
-{
-  Serial.begin(node_config::kSerialBaud);
-  delay(300);
-  Serial.printf("\nESP32 node scaffold: %s\n", node_config::kNodeId);
-  Serial.println("No relay or mains wiring is used.");
+void setup() {
+    Serial.begin(115200);
 
-  i2c_bus::begin();
-  i2c_bus::scan();
-  coap_server::begin();
+    Wire.begin(SDA, SCL, 100000);
+
+    if(!sensor::begin()) {
+        Serial.println("Sensor initialization failed!");
+    }
+
+    relay::begin();
+
+    wifi_manager::begin();
+
+
+    Serial.println("ESP32 initialized!");
 }
 
-void loop() { coap_server::poll(); }
+void loop() {
+    
+    sensor::Measurements data = sensor::read();
+
+    Serial.printf("Voltage: %.2f V\n", data.voltage);
+    Serial.printf("Current: %.2f mA\n", data.current);
+    Serial.printf("Power: %.2f mW\n", data.power);
+
+    relay::setState(!relay::getState());
+
+    wifi_manager::update();
+
+    delay(1000);
+}
