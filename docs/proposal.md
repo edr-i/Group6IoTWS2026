@@ -13,24 +13,17 @@ The benches in Gußhaus’ electrical engineering labs might be empty at night, 
 
 <img src="images/architecture.png" alt="Architecture Overview" width="500"/>
 
-## Node
+The system has three parts: sensor nodes on the bench, a Raspberry Pi 5 that acts as gateway and edge, and a cloud MQTT broker outside the building.
 
-Each of the three nodes consists of an ESP32 connected to an INA219 current/voltage sensor via I²C and a 5 V relay module via GPIO. The ESP32 measures the power consumption of a connected 5 V or 12 V DC load, accumulates energy consumption and controls the load through the relay. Each ESP32 runs a CoAP server exposing `/power` (observable), `/energy`, `/relay` (PUT on/off) and `/config` endpoints, which are accessed by the Raspberry Pi over Wi-Fi.
+Each of the three nodes is an ESP32 connected to an INA219 current/voltage sensor via I²C and a 5 V relay module via GPIO. It measures the power of a 5 V or 12 V DC load, accumulates its energy and switches the load through the relay. Each ESP32 runs a CoAP server with the resources `/power` (observable), `/energy`, `/relay` (PUT on/off) and `/config`, which only the Raspberry Pi accesses over Wi-Fi.
 
-## Network 
+The Raspberry Pi observes `/power` on every node with CoAP Observe and forwards the real-time readings to a local MQTT broker (Mosquitto), where they become available to the edge and agent components as MQTT topics. In the other direction, it translates relay commands published on MQTT into CoAP PUT requests to the nodes. The Pi is therefore the single point where the two protocols meet: CoAP towards the constrained devices, MQTT for everything that consumes the data.
 
-The Raspberry Pi 5 acts as a communication gateway between the ESP32 nodes and the other components of the system. Each ESP32 measures the power consumption of its outlet and transmits the readings to the Raspberry Pi over Wi-Fi using CoAP. The Raspberry Pi receives real-time measurements through CoAP Observe and forwards them to the local MQTT broker (Mosquitto), where the data becomes available to the Edge and Agent components through MQTT topics. The system also uses CoAP to send relay commands to the ESP32 nodes, allowing outlets to be switched on or off. In addition, the Raspberry Pi forwards aggregated energy data to the cloud MQTT broker over TLS and temporarily stores data when the internet connection is unavailable, ensuring reliable data transmission.
+The edge component subscribes to these readings and integrates them into energy per outlet per hour. A standby-waste rule flags an outlet on `edge/waste/<outlet>` when it has drawn power in its standby band (scaled to our low-voltage loads, e.g. 0.2–2 W) for more than two hours while the PIR sensor reports an empty room (`edge/presence`), and a nightly summary reports energy, standby hours and waste per outlet.
 
-## Agent
+The agent builds on these topics. An MCP server on the Pi exposes `read_power`, `read_waste`, `estimate_savings`, `switch_off` and `schedule`, plus the outlet list and today's energy figures as a resource. The allow-list of outlets and the rule that only standby outlets in an empty room may be switched are enforced in the server, not in the prompt, and kWh and euros are computed by `estimate_savings`, not by the model. A LangGraph agent (MCP client) answers "what can we switch off tonight?" with a proposal citing kWh and euros. A person approves, edits or rejects every `switch_off` and `schedule` before it runs, which is then published on `<outlet>/relay/set` or `edge/schedule`. A step limit bounds the loop, a kill switch outside the agent (a systemd stop) halts it, and tests use a scripted model. We compare a local LFM2.5-1.2B (llama.cpp on the Pi) with a cloud model in tokens per second, latency per diagnosis and the share of malformed or wrong tool calls over at least 20 runs, and measure the kWh saved over one week of proposals.
 
-An MCP server on the Raspberry Pi exposes read_power, read_waste, estimate_savings, switch_off and schedule over the team's MQTT topics. The allow-list of outlets and the rule "only outlets in standby while the room is empty" are enforced in the server, not in the prompt. kWh and euros are computed by estimate_savings, not by the model. The outlet list and today's energy figures are exposed as a resource.
-
-A LangGraph agent (MCP client) answers "what can we switch off tonight?" with a proposal citing kWh and euros. A person approves, edits or rejects every switch_off and schedule (interrupt) before anything runs. A step limit bounds the loop, and a kill switch that is not a tool (a systemd stop) halts the agent. Tests use a scripted model.
-
-Interfaces: reads <outlet>/power, <outlet>/relay, edge/waste/<outlet>, edge/presence; publishes <outlet>/relay/set and edge/schedule.
-
-Measurements: for the local LFM2.5-1.2B (llama.cpp on the Pi) and a cloud model, tokens per second, latency per diagnosis, and the share of malformed or wrong tool calls over at least 20 runs; plus kWh saved over one week of proposals.
-
+Data leaves the building only after the edge's privacy transforms: the Pi sends energy per bench per 15 minutes instead of per outlet per second, suppresses presence information with small counts and publishes a Laplace-noised daily profile. This uplink goes to the cloud MQTT broker over TLS and is stored and forwarded while the internet connection is unavailable.
 
 ## Hardware List
 
