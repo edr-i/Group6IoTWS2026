@@ -4,11 +4,11 @@
 namespace relay {
     constexpr uint8_t RELAY_PIN = 2;
 
-    bool relay_state = true;
+    bool relay_state = false;
 
     void begin() {
         pinMode(RELAY_PIN, OUTPUT);
-        setState(true);
+        setState(false);
     }
 
     void setState(bool state) {

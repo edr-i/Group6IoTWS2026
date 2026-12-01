@@ -4,6 +4,7 @@
 #include "sensor.h"
 #include "relay.h"
 #include "wifi_manager.h"
+#include "coap_server.h"
 
 void setup() {
     Serial.begin(115200);
@@ -24,15 +25,13 @@ void setup() {
 
 void loop() {
     
-    sensor::Measurements data = sensor::read();
-
-    Serial.printf("Voltage: %.2f V\n", data.voltage);
-    Serial.printf("Current: %.2f mA\n", data.current);
-    Serial.printf("Power: %.2f mW\n", data.power);
-
-    relay::setState(!relay::getState());
-
     wifi_manager::update();
 
-    delay(1000);
+    static bool coap_started = false;
+
+    if (wifi_manager::isConnected() && !coap_started) {
+        coap_started = coap_server::begin();
+    }
+
+    coap_server::update();
 }
