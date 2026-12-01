@@ -1,0 +1,10 @@
+{
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/esp32/compile_commands.json",
+  "C_Cpp.default.compilerPath": "${env:HOME}/.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32-elf-g++",
+  "C_Cpp.default.cppStandard": "c++20",
+  "C_Cpp.default.includePath": [
+    "${env:HOME}/.platformio/packages/framework-arduinoespressif32-esp32-libs/include/**"
+  ],
+  "C_Cpp.errorSquiggles": "enabled",
+  "editor.formatOnSave": true
+}
