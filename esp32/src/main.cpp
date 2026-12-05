@@ -33,7 +33,6 @@ void setup() {
 }
 
 void loop() {
-    
     unsigned long now = millis();
 
     if (coap_started) {
@@ -61,7 +60,7 @@ void loop() {
 
         if (coap_started && now - lastObserveNotification >= OBSERVE_INTERVAL_MS) {
             lastObserveNotification = now;
-            coap_server::notifyPower(10.0);
+            coap_server::notifyPower(data.power);
         }
     }
 

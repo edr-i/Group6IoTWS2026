@@ -26,7 +26,7 @@ namespace coap_server {
         sensor::Measurements data = sensor::read();
         char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "{ \"power_w\": %.2f}", data.power / 1000.0f);
+        snprintf(buffer, sizeof(buffer), "{\"power_w\": %.2f}", data.power / 1000.0f);
 
         res.code = Code::Content;
         res.contentFormat = ContentFormat::Json;
@@ -38,7 +38,7 @@ namespace coap_server {
 
         char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "{ \"energy_wh\": %.2f}", sensor::getEnergy() / 1000.0f);
+        snprintf(buffer, sizeof(buffer), "{\"energy_wh\": %.2f}", sensor::getEnergy() / 1000.0f);
 
         res.code = Code::Content;
         res.contentFormat = ContentFormat::Json;
@@ -128,9 +128,11 @@ namespace coap_server {
     }
 
     void notifyPower(float power_mW) {
+        if (server.observerCount() == 0) return;
+
         char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "{ \"power_w\": %.2f}", power_mW / 1000.0f);
+        snprintf(buffer, sizeof(buffer), "{\"power_w\": %.2f}", power_mW / 1000.0f);
 
         Serial.printf("[Observe] Payload: %s\n", buffer);
 
