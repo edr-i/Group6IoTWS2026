@@ -9,6 +9,9 @@ namespace sensor {
         float power;
     };
     
+    float getEnergy();
+    void updateEnergy(const Measurements& data, float deltatime);
+
     bool begin();
     Measurements read();
 }

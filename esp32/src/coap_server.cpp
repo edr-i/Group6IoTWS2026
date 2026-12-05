@@ -7,6 +7,7 @@
 
 #include "coap_server.h"
 #include "relay.h"
+#include "sensor.h"
 #include <cstring>
 
 namespace coap_server {
@@ -19,11 +20,27 @@ namespace coap_server {
 
     bool started = false;
 
-    void handleHello(const Request& req, Response& res, void* context) {
-        Serial.println("Received GET /hello");
+    void handlePower(const Request& req, Response& res, void* context) {
+        Serial.println("Received GET /power");
+
+        sensor::Measurements data = sensor::read();
+        char buffer[20];
+
+        snprintf(buffer, sizeof(buffer), "%.2f", data.power);
 
         res.code = Code::Content;
-        res.setPayload("Hello from ESP32!");
+        res.setPayload(buffer);
+    }
+
+    void handleEnergy(const Request& req, Response& res, void* context) {
+        Serial.println("Received GET /energy");
+
+        char buffer[20];
+
+        snprintf(buffer, sizeof(buffer), "%.2f", sensor::getEnergy());
+
+        res.code = Code::Content;
+        res.setPayload(buffer);
     }
 
     void handleRelay(const Request& req, Response& res, void* context) {
@@ -57,7 +74,7 @@ namespace coap_server {
                 return;
             }
 
-            Serial.printf("PUT request /relay -> %s\n", relay::getState());
+            Serial.printf("PUT request /relay -> %s\n", relay::getState() ?  "ON" : "OFF");
 
             res.code = Code::Changed;
         }
@@ -72,9 +89,17 @@ namespace coap_server {
         Serial.println("Starting CoAP server...");
 
         server.addResource(
-            "/hello",
+            "/power",
             MethodGet,
-            handleHello
+            handlePower,
+            nullptr,
+            true
+        );
+
+        server.addResource(
+            "/energy",
+            MethodGet,
+            handleEnergy
         );
 
         server.addResource(
@@ -97,5 +122,27 @@ namespace coap_server {
         if (started) {
             server.poll(millis());
         }
+    }
+
+    void notifyPower(float power) {
+        char buffer[20];
+
+        snprintf(buffer, sizeof(buffer), "%.2f", power);
+
+        Serial.printf("[Observe] Payload: %s\n", buffer);
+
+        bool success = server.notify(
+            "/power",
+            reinterpret_cast<const uint8_t*>(buffer),
+            strlen(buffer),
+            ContentFormat::TextPlain,
+            true
+        );
+
+        Serial.printf(
+            "[Observe] Result: %s | Observers: %u\n",
+            success ? "OK" : "FAILED",
+            server.observerCount()
+        );
     }
 }

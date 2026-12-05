@@ -7,6 +7,8 @@
 namespace sensor {
     Adafruit_INA219 ina219;
 
+    float energy_mWh = 0.0f;
+
     bool begin() {
         Serial.println("Initializing INA219...");
 
@@ -16,7 +18,19 @@ namespace sensor {
         }
 
         Serial.println("INA219 initialized!");
+
+        energy_mWh = 0.0f;
+
         return true;
+    }
+
+    void updateEnergy(const Measurements& data, float deltatime) {
+
+        energy_mWh += data.power * deltatime / 3600.0f;
+    }
+
+    float getEnergy() {
+        return energy_mWh;
     }
 
     Measurements read() {
