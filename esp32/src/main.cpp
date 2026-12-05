@@ -23,7 +23,6 @@ void setup() {
     Wire.begin(SDA, SCL, 100000);
 
     sensor_ready = sensor::begin();
-    sensor_ready = true;
 
     relay::begin();
 

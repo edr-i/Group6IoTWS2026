@@ -24,22 +24,24 @@ namespace coap_server {
         Serial.println("Received GET /power");
 
         sensor::Measurements data = sensor::read();
-        char buffer[20];
+        char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "%.2f", data.power);
+        snprintf(buffer, sizeof(buffer), "{ \"power_w\": %.2f}", data.power / 1000.0f);
 
         res.code = Code::Content;
+        res.contentFormat = ContentFormat::Json;
         res.setPayload(buffer);
     }
 
     void handleEnergy(const Request& req, Response& res, void* context) {
         Serial.println("Received GET /energy");
 
-        char buffer[20];
+        char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "%.2f", sensor::getEnergy());
+        snprintf(buffer, sizeof(buffer), "{ \"energy_wh\": %.2f}", sensor::getEnergy() / 1000.0f);
 
         res.code = Code::Content;
+        res.contentFormat = ContentFormat::Json;
         res.setPayload(buffer);
     }
 
@@ -51,6 +53,7 @@ namespace coap_server {
             Serial.printf("GET request /relay -> %s\n", payload);
 
             res.code = Code::Content;
+            res.contentFormat = ContentFormat::TextPlain;
             res.setPayload(payload);
 
             return;
@@ -124,10 +127,10 @@ namespace coap_server {
         }
     }
 
-    void notifyPower(float power) {
-        char buffer[20];
+    void notifyPower(float power_mW) {
+        char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "%.2f", power);
+        snprintf(buffer, sizeof(buffer), "{ \"power_w\": %.2f}", power_mW / 1000.0f);
 
         Serial.printf("[Observe] Payload: %s\n", buffer);
 
@@ -135,7 +138,7 @@ namespace coap_server {
             "/power",
             reinterpret_cast<const uint8_t*>(buffer),
             strlen(buffer),
-            ContentFormat::TextPlain,
+            ContentFormat::Json,
             true
         );
 
