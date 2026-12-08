@@ -97,11 +97,36 @@ def end_of_period(db, client, start_hour):
     db.commit()
 
 
+# 2. Decide: outlet in the standby band for too long -> waste flag on edge/waste/<outlet>
+STANDBY_MIN_W, STANDBY_MAX_W = 0.2, 2.0
+standby = {}     # node_id -> {'last_active': ts of last reading outside the band, 'waste': flag}
+
+def check_waste(client, outlet, w, ts, waste_after_s):
+    s = standby.get(outlet)
+    if s is None:
+        s = standby[outlet] = {'last_active': ts, 'waste': False}
+
+    in_band = STANDBY_MIN_W <= w <= STANDBY_MAX_W
+    if not in_band:
+        s['last_active'] = ts
+
+    # TODO: also require the room to be empty (PIR), once the presence topic is agreed
+    waste = in_band and ts - s['last_active'] > waste_after_s
+
+    if waste != s['waste']:
+        s['waste'] = waste
+        flag = {'node': outlet, 'waste': waste, 'since': int(s['last_active']),
+                'power_w': w, 'ts': int(ts)}
+        client.publish(f'edge/waste/{outlet}', json.dumps(flag), qos=1, retain=True)
+        print(f"{outlet}: waste {'ON' if waste else 'off'} ({w} W)", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Group 6 edge node')
     ap.add_argument('--broker', default='localhost')
     ap.add_argument('--period', type=int, default=3600, help='seconds per row, e.g. 60 for testing')
     ap.add_argument('--db', default='edge.db')
+    ap.add_argument('--waste-after', type=int, default=7200, help='seconds in standby before the waste flag, e.g. 60 for testing')
     args = ap.parse_args()
 
     # init DB
@@ -131,6 +156,7 @@ def main():
             return
         with lock:
             add_reading(outlet, r['power_w'], r['timestamp'])
+            check_waste(client, outlet, r['power_w'], r['timestamp'], args.waste_after)
 
     # init MQTT
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id='edge-node')
