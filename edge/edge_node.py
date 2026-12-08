@@ -10,13 +10,12 @@ import json
 import sqlite3
 import threading
 import time
-from datetime import datetime
 
 import paho.mqtt.client as mqtt
 
 # Input validation (Lecture Security notes, step 3)
 MAX_BYTES = 128                                  
-SCHEMA = {'node_id': str, 'power_w': float, 'timestamp': str}    
+SCHEMA = {'node_id': str, 'power_w': float, 'timestamp': float}    
 W_MIN, W_MAX = 0.0, 20.0                      
 MAX_SKEW_S = 300 # timestamp within 5 minutes of now
 
@@ -45,7 +44,7 @@ def validate(raw: bytes) -> dict:
     if not W_MIN <= d['power_w'] <= W_MAX:
         raise ValueError(f"power {d['power_w']} outside {W_MIN}..{W_MAX}")
     
-    t = datetime.fromisoformat(d['timestamp']).timestamp()
+    t = float(d['timestamp'])
     if abs(t - time.time()) > MAX_SKEW_S:
         skew = int(abs(t - time.time()))
         raise ValueError(f"timestamp {d['timestamp']} is {skew} s from now")
