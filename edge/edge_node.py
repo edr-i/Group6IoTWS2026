@@ -7,6 +7,8 @@
 
 import argparse
 import json
+import math
+import random
 import sqlite3
 import threading
 import time
@@ -83,10 +85,12 @@ def add_reading(outlet, w, ts):
     o['last_w'] = w
 
 
-def end_of_period(db, client, start_hour):
+def end_of_period(db, client, start_hour, period):
     """Save and publish one row per outlet for the hour that just ended, then reset the counters."""
+    bench_wh = 0.0
     with lock:
         for node, o in outlets.items():
+            bench_wh += o['wh']
             db.execute('INSERT INTO energy VALUES (?, ?, ?, ?, ?)',
                        (node, int(start_hour), o['wh'], o['n'], o['gaps']))
             summary = {'node': node, 'start_hour': int(start_hour),
@@ -94,6 +98,7 @@ def end_of_period(db, client, start_hour):
             client.publish(f'edge/energy/{node}', json.dumps(summary), qos=1, retain=True)
             print(f"{node}: {summary['energy_wh']} Wh, {o['n']} readings, {o['gaps']} gaps", flush=True)
             o['wh'], o['n'], o['gaps'] = 0.0, 0, 0   # keep last_ts and last_w
+    publish_uplink(db, client, start_hour, period, bench_wh)
     db.commit()
 
 
@@ -121,10 +126,33 @@ def check_waste(client, outlet, w, ts, waste_after_s):
         print(f"{outlet}: waste {'ON' if waste else 'off'} ({w} W)", flush=True)
 
 
+# 4. Store & forward: only private data goes to edge/uplink (Security notes 4.3-4.5)
+# minimise: one number per bench per period, can't tell exactly when someone was working
+# perturb: Laplace noise, scale = sensitivity / epsilon, drawn once per period
+BENCH = 'bench1'
+EPSILON = 1.0
+MAX_LOAD_W = 12.0   # biggest load one person can switch on (12 V fan)
+
+def laplace(scale):
+    """Laplace noise, from Security notes 4.5."""
+    u = random.random() - 0.5
+    return -scale * math.copysign(1, u) * math.log(1 - 2 * abs(u))
+
+
+def publish_uplink(db, client, start, period, true_wh):
+    sensitivity = MAX_LOAD_W * period / 3600       # Wh: 12 W x 0.25 h = 3 Wh for 15 min
+    published_wh = true_wh + laplace(sensitivity / EPSILON)
+    db.execute('INSERT INTO uplink VALUES (?, ?, ?)', (int(start), true_wh, published_wh))
+    msg = {'bench': BENCH, 'start': int(start), 'period_s': period,
+           'energy_wh': round(published_wh, 2)}
+    client.publish('edge/uplink', json.dumps(msg), qos=1, retain=False)
+    print(f'uplink: {BENCH} true {true_wh:.3f} Wh, published {published_wh:.3f} Wh', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Group 6 edge node')
     ap.add_argument('--broker', default='localhost')
-    ap.add_argument('--period', type=int, default=3600, help='seconds per row, e.g. 60 for testing')
+    ap.add_argument('--period', type=int, default=900, help='seconds per row (15 min), e.g. 60 for testing')
     ap.add_argument('--db', default='edge.db')
     ap.add_argument('--waste-after', type=int, default=7200, help='seconds in standby before the waste flag, e.g. 60 for testing')
     args = ap.parse_args()
@@ -137,6 +165,11 @@ def main():
                       energy_wh  REAL,
                       n          INTEGER,
                       gaps       INTEGER
+                  )''')
+    db.execute('''CREATE TABLE IF NOT EXISTS uplink (
+                      start        INTEGER,
+                      true_wh      REAL,
+                      published_wh REAL
                   )''')
 
     # paho calls this after every (re)connect
@@ -172,10 +205,10 @@ def main():
         while True:
             end = start + args.period
             time.sleep(max(0, end - time.time()))
-            end_of_period(db, client, start)
+            end_of_period(db, client, start, args.period)
             start = end
     except KeyboardInterrupt:
-        end_of_period(db, client, start) # save the unfinished period too
+        end_of_period(db, client, start, args.period) # save the unfinished period too
     finally:
         client.loop_stop()
         client.disconnect()
