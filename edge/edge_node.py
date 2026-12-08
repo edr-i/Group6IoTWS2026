@@ -1,0 +1,161 @@
+"""
+1. Reduce: power readings -> energy per outlet per hour (kWh)
+2. Decide: outlet in standby band for >2 h while the room is empty -> waste flag
+3. Act: doesn't switch, publishes the waste flag -> agent then proposes turning it off
+4. Store & forward: Edge decides what goes in (privacy transforms), then Network takes over
+"""
+
+import argparse
+import json
+import sqlite3
+import threading
+import time
+from datetime import datetime
+
+import paho.mqtt.client as mqtt
+
+# Input validation (Lecture Security notes, step 3)
+MAX_BYTES = 128                                  
+SCHEMA = {'node_id': str, 'power_w': float, 'timestamp': str}    
+W_MIN, W_MAX = 0.0, 20.0                      
+MAX_SKEW_S = 300 # timestamp within 5 minutes of now
+
+
+def validate(raw: bytes) -> dict:
+    """Return the reading as a dict with exactly the expected fields, or raise."""
+    if len(raw) > MAX_BYTES:
+        raise ValueError(f'payload too large: {len(raw)} bytes')
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        raise ValueError('not JSON')
+    
+    if not isinstance(d, dict):
+        raise ValueError(f'not an object: {type(d).__name__}')
+    
+    if set(d) != set(SCHEMA):
+        raise ValueError(f'unexpected fields: {sorted(d)}')
+    
+    for k, typ in SCHEMA.items():
+        ok = (isinstance(d[k], (int, float)) and not isinstance(d[k], bool)
+              if typ is float else isinstance(d[k], typ))
+        if not ok:
+            raise ValueError(f'field {k}: expected {typ.__name__}')
+    
+    if not W_MIN <= d['power_w'] <= W_MAX:
+        raise ValueError(f"power {d['power_w']} outside {W_MIN}..{W_MAX}")
+    
+    t = datetime.fromisoformat(d['timestamp']).timestamp()
+    if abs(t - time.time()) > MAX_SKEW_S:
+        skew = int(abs(t - time.time()))
+        raise ValueError(f"timestamp {d['timestamp']} is {skew} s from now")
+    
+    return {'node_id': str(d['node_id']), 'power_w': float(d['power_w']), 'timestamp': t}  
+
+
+
+# 1. Reduce: turning power readings that come every couple of seconds into one number per outlet per hour
+MAX_GAP_S = 60   # pause longer than this = data missing
+outlets = {}     # node_id -> data about that outlet
+lock = threading.Lock()   # paho's thread and the main loop both use outlets
+
+
+def add_reading(outlet, w, ts):
+    """Add one validated reading to the outlet's energy total for this hour."""
+    o = outlets.get(outlet)
+
+    # first reading from this outlet
+    if o is None:
+        outlets[outlet] = {'last_ts': ts, 'last_w': w, 'wh': 0.0, 'n': 1, 'gaps': 0}
+        return
+
+    # same message twice, or an older one arriving late
+    if ts <= o['last_ts']:
+        return
+
+    time_diff = ts - o['last_ts']
+    if time_diff > MAX_GAP_S:
+        o['gaps'] += 1
+    else:
+        o['wh'] += (o['last_w'] + w) / 2 * time_diff / 3600   # trapezoid, seconds -> hours
+
+    o['n'] += 1
+    o['last_ts'] = ts
+    o['last_w'] = w
+
+
+def end_of_period(db, client, start_hour):
+    """Save and publish one row per outlet for the hour that just ended, then reset the counters."""
+    with lock:
+        for node, o in outlets.items():
+            db.execute('INSERT INTO energy VALUES (?, ?, ?, ?, ?)',
+                       (node, int(start_hour), o['wh'], o['n'], o['gaps']))
+            summary = {'node': node, 'start_hour': int(start_hour),
+                       'energy_wh': round(o['wh'], 4), 'n': o['n'], 'gaps': o['gaps']}
+            client.publish(f'edge/energy/{node}', json.dumps(summary), qos=1, retain=True)
+            print(f"{node}: {summary['energy_wh']} Wh, {o['n']} readings, {o['gaps']} gaps", flush=True)
+            o['wh'], o['n'], o['gaps'] = 0.0, 0, 0   # keep last_ts and last_w
+    db.commit()
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Group 6 edge node')
+    ap.add_argument('--broker', default='localhost')
+    ap.add_argument('--period', type=int, default=3600, help='seconds per row, e.g. 60 for testing')
+    ap.add_argument('--db', default='edge.db')
+    args = ap.parse_args()
+
+    # init DB
+    db = sqlite3.connect(args.db)
+    db.execute('''CREATE TABLE IF NOT EXISTS energy (
+                      node       TEXT,
+                      start_hour INTEGER,
+                      energy_wh  REAL,
+                      n          INTEGER,
+                      gaps       INTEGER
+                  )''')
+
+    # paho calls this after every (re)connect
+    def on_connect(client, userdata, flags, reason_code, properties):
+        print(f'connected to {args.broker}: {reason_code}', flush=True)
+        client.subscribe('lab/bench/+/power', qos=0)
+
+    # paho calls this for every message
+    def on_message(client, userdata, msg):
+        outlet = msg.topic.split('/')[-2] # lab/bench/<outlet>/power
+        try:
+            r = validate(msg.payload)
+            if r['node_id'] != outlet:
+                raise ValueError(f"node_id {r['node_id']} sent on topic of {outlet}")
+        except ValueError as e:
+            print(f'rejected {msg.topic}: {e}', flush=True)
+            return
+        with lock:
+            add_reading(outlet, r['power_w'], r['timestamp'])
+
+    # init MQTT
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id='edge-node')
+    client.on_connect = on_connect
+    client.on_message = on_message
+    client.connect_async(args.broker, 1883, keepalive=30)   # keeps retrying if broker is down
+    client.loop_start() # paho's own thread
+    print(f'edge node: lab/bench/+/power -> edge/energy/<outlet>, every {args.period} s', flush=True)
+
+    # hourly loop; periods start on whole hours (or whole minutes with --period 60)
+    start = time.time() // args.period * args.period
+    try:
+        while True:
+            end = start + args.period
+            time.sleep(max(0, end - time.time()))
+            end_of_period(db, client, start)
+            start = end
+    except KeyboardInterrupt:
+        end_of_period(db, client, start) # save the unfinished period too
+    finally:
+        client.loop_stop()
+        client.disconnect()
+        db.close()
+
+
+if __name__ == '__main__':
+    main()

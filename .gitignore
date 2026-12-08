@@ -4,3 +4,10 @@
 **/.vscode/launch.json
 **/.vscode/ipch/
 
+
+# Python
+.venv/
+__pycache__/
+
+# local data (edge database, test runs)
+*.db
