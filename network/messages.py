@@ -1,11 +1,13 @@
 """MQTT topic names, JSON helpers and validation of incoming data."""
 import json
 import math
-from datetime import datetime, timezone
+import time
 
 MAX_PAYLOAD_BYTES = 1024
 RELAY_STATES = ("on", "off")
 MAX_REQUEST_ID_LENGTH = 64
+# Timestamps are Unix time in UTC. Set to True for milliseconds instead of seconds.
+TIMESTAMP_IN_MS = False
 
 
 class ValidationError(ValueError):
@@ -16,9 +18,9 @@ def topic(prefix, node_id, suffix):
     return f"{prefix}/{node_id}/{suffix}"
 
 
-def now_iso():
-    """Current UTC time, for example 2026-01-31T12:00:00+00:00."""
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def now_unix():
+    """Current time as a Unix timestamp (UTC), e.g. 1796472000 (seconds)."""
+    return int(time.time() * 1000) if TIMESTAMP_IN_MS else int(time.time())
 
 
 def encode(data):
@@ -57,11 +59,12 @@ def _timestamp(data):
     """Keep the node's timestamp if present; otherwise use the gateway clock."""
     value = data.get("timestamp")
     if value is None:
-        return now_iso()
-    try:
-        datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise ValidationError("timestamp must be ISO 8601") from None
+        return now_unix()
+    # Passed on unchanged, so the node must use the same unit as TIMESTAMP_IN_MS.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValidationError("timestamp must be a Unix number")
+    if not math.isfinite(value) or value <= 0:
+        raise ValidationError("timestamp out of range")
     return value
 
 

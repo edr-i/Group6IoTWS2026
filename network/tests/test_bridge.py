@@ -7,6 +7,7 @@ import importlib.util
 import json
 import logging
 import socket
+import time
 import unittest
 
 from network import messages
@@ -76,19 +77,21 @@ BASE = "lab/bench/node_01"
 
 class ValidationTests(unittest.TestCase):
     def test_valid_power_keeps_timestamp(self):
-        raw = b'{"node_id":"node_01","power_w":15.4,"timestamp":"2026-12-05T12:00:00"}'
+        raw = b'{"node_id":"node_01","power_w":15.4,"timestamp":1796472000}'
         self.assertEqual(messages.parse_power(raw, "node_01", 4000), json.loads(raw))
 
-    def test_missing_timestamp_is_added(self):
-        self.assertIn("timestamp",
-                      messages.parse_power(b'{"power_w":1}', "node_01", 4000))
+    def test_missing_timestamp_is_added_as_unix_number(self):
+        stamp = messages.parse_power(b'{"power_w":1}', "node_01", 4000)["timestamp"]
+        self.assertIsInstance(stamp, int)
+        self.assertLess(abs(stamp - time.time()), 5)
 
     def test_bad_power(self):
         for raw in (b"", b"abc", b"\xff", b"[1]", b"{}", b'{"power_w":"5"}',
                     b'{"power_w":true}', b'{"power_w":-1}', b'{"power_w":NaN}',
                     b'{"power_w":1e999}', b'{"power_w":5000}',
                     b'{"power_w":1,"node_id":"other"}',
-                    b'{"power_w":1,"timestamp":5}', b"x" * 2000):
+                    b'{"power_w":1,"timestamp":"2026-12-05T12:00:00"}',
+                    b'{"power_w":1,"timestamp":0}', b'{"power_w":1,"timestamp":true}', b"x" * 2000):
             with self.subTest(raw=raw[:40]), self.assertRaises(messages.ValidationError):
                 messages.parse_power(raw, "node_01", 4000)
 
