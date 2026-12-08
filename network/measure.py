@@ -102,7 +102,7 @@ def measure_mqtt(config, count, interval, qos):
         time.sleep(1)  # give the broker time to register the subscription
         for seq in range(count):
             data = {"seq": seq, "node_id": "node_01", "power_w": 15.4,
-                    "timestamp": messages.now_iso()}
+                    "timestamp": messages.now_unix()}
             start = time.perf_counter()
             result = row(seq, False)
             if client.publish(topic, data, qos=qos):

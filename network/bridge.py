@@ -63,7 +63,7 @@ class Bridge:
         self.mqtt.publish(self._topic(node_id, "status"),
                           {"node_id": node_id,
                            "status": "online" if online else "offline",
-                           "timestamp": messages.now_iso()},
+                           "timestamp": messages.now_unix()},
                           qos=1, retain=True)
 
     async def _power_loop(self, node_id):
@@ -159,7 +159,7 @@ class Bridge:
         # Publish what the node reports, not what was requested.
         self.mqtt.publish(self._topic(node_id, "relay/state"),
                           {"node_id": node_id, "state": confirmed,
-                           "timestamp": messages.now_iso()}, qos=1, retain=True)
+                           "timestamp": messages.now_unix()}, qos=1, retain=True)
         ok = confirmed == state
         self._publish_result(node_id, request_id, ok,
                              None if ok else "node reported a different state")
@@ -168,7 +168,7 @@ class Bridge:
     def _publish_result(self, node_id, request_id, ok, error):
         self.mqtt.publish(self._topic(node_id, "relay/result"),
                           {"node_id": node_id, "request_id": request_id, "ok": ok,
-                           "error": error, "timestamp": messages.now_iso()}, qos=1)
+                           "error": error, "timestamp": messages.now_unix()}, qos=1)
 
 
 async def run_bridge(config, simulate=False, dry_run=False, duration=None):

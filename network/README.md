@@ -123,7 +123,7 @@ Then `sudo systemctl enable --now network-bridge`; logs: `journalctl -u network-
 
 | Topic | Direction | QoS | Retained | Example |
 |---|---|---|---|---|
-| `lab/bench/node_01/power` | out | 0 | no | `{"node_id":"node_01","power_w":15.4,"timestamp":"2026-12-05T11:00:00+00:00"}` |
+| `lab/bench/node_01/power` | out | 0 | no | `{"node_id":"node_01","power_w":15.4,"timestamp":1796472000}` |
 | `lab/bench/node_01/energy` | out | 1 | no | `{"node_id":"node_01","energy_wh":12.5,"timestamp":"..."}` |
 | `lab/bench/node_01/status` | out | 1 | yes | `{"node_id":"node_01","status":"online","timestamp":"..."}` |
 | `lab/bench/node_01/relay/set` | **in** | 1 | **never** | `{"state":"off","request_id":"abc"}` |
@@ -141,7 +141,9 @@ Rules:
   harmless for on/off.
 - If `lab/network/status` is `offline`, treat all other retained values as stale.
 - Live data is dropped, not buffered, while the broker is unreachable.
-- Timestamps without a node value are added by the gateway in UTC.
+- `timestamp` is Unix time in UTC, in **seconds** (`TIMESTAMP_IN_MS` in `messages.py`
+  switches to milliseconds). If the node sends none, the gateway adds its own
+  time of arrival; a node value is passed on unchanged.
 
 ## CoAP interface (agree this with the Node developer)
 
@@ -156,7 +158,7 @@ the firmware yet, so their JSON format is still a proposal:
 | `/relay` | PUT response (2.04) | empty |
 | `/relay` | GET (used to confirm) | text `ON` or `OFF` |
 
-`node_id` and `timestamp` (ISO 8601) are optional. If `node_id` is sent, it must
+`node_id` and `timestamp` (Unix time in UTC, a number) are optional. If `node_id` is sent, it must
 match the name in `NODES`. JSON payload limit: 1024 bytes. Send power in watts
 (the INA219 library returns milliwatts). Power must be between 0 and
 `MAX_POWER_W`. The node should send notifications more often than
