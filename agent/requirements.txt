@@ -1,0 +1,4 @@
+paho-mqtt>=2.0,<3
+mcp>=2,<3
+langgraph>=1,<2
+langchain-openai>=1,<2
