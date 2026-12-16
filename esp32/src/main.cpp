@@ -5,10 +5,9 @@
 #include "relay.h"
 #include "wifi_manager.h"
 #include "coap_server.h"
+#include "config.hpp"
 
-constexpr unsigned long SENSOR_INTERVAL_MS = 1000;
 constexpr unsigned long WIFI_CHECK_INTERVAL_MS = 1000;
-constexpr unsigned long OBSERVE_INTERVAL_MS = 3000;
 
 unsigned long lastSensorMeasurement = 0;
 unsigned long lastWifiCheck = 0;
@@ -22,7 +21,7 @@ void setup() {
 
     Wire.begin(SDA, SCL, 100000);
 
-    sensor_ready = sensor::begin();
+    sensor_ready = config::SENSOR_ENABLED && sensor::begin();
 
     relay::begin();
 
@@ -49,16 +48,24 @@ void loop() {
         }
     }
 
-    if (sensor_ready && now - lastSensorMeasurement >= SENSOR_INTERVAL_MS) {
+    if (sensor_ready && now - lastSensorMeasurement >= config::SAMPLE_INTERVAL_MS) {
         float deltaTime = (now - lastSensorMeasurement) / 1000.0f;
 
         lastSensorMeasurement = now;
 
         sensor::Measurements data = sensor::read();
 
+        Serial.printf(
+            "[Current debug] current=%.2f mA (%.4f A), voltage=%.3f V, power=%.2f mW\n",
+            data.current,
+            data.current / 1000.0f,
+            data.voltage,
+            data.power
+        );
+
         sensor::updateEnergy(data, deltaTime);
 
-        if (coap_started && now - lastObserveNotification >= OBSERVE_INTERVAL_MS) {
+        if (coap_started && now - lastObserveNotification >= config::OBSERVE_INTERVAL_MS) {
             lastObserveNotification = now;
             coap_server::notifyPower(data.power);
         }

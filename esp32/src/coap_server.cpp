@@ -8,6 +8,7 @@
 #include "coap_server.h"
 #include "relay.h"
 #include "sensor.h"
+#include "config.hpp"
 #include <cstring>
 
 namespace coap_server {
@@ -26,7 +27,7 @@ namespace coap_server {
         sensor::Measurements data = sensor::read();
         char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "{\"power_w\": %.2f}", data.power / 1000.0f);
+        snprintf(buffer, sizeof(buffer), "{\"power_w\": %.6f}", data.power / 1000.0f);
 
         res.code = Code::Content;
         res.contentFormat = ContentFormat::Json;
@@ -38,7 +39,26 @@ namespace coap_server {
 
         char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "{\"energy_wh\": %.2f}", sensor::getEnergy() / 1000.0f);
+        snprintf(buffer, sizeof(buffer), "{\"energy_wh\": %.6f}", sensor::getEnergy() / 1000.0f);
+
+        res.code = Code::Content;
+        res.contentFormat = ContentFormat::Json;
+        res.setPayload(buffer);
+    }
+
+    void handleConfig(const Request& req, Response& res, void* context) {
+        Serial.println("Received GET /config");
+
+        char buffer[128];
+        snprintf(
+            buffer,
+            sizeof(buffer),
+            "{\"node_id\":\"%s\",\"sample_interval_ms\":%lu,\"observe_interval_ms\":%lu,\"sensor_enabled\":%s}",
+            config::NODE_ID_VALUE,
+            config::SAMPLE_INTERVAL_MS,
+            config::OBSERVE_INTERVAL_MS,
+            config::SENSOR_ENABLED ? "true" : "false"
+        );
 
         res.code = Code::Content;
         res.contentFormat = ContentFormat::Json;
@@ -106,6 +126,12 @@ namespace coap_server {
         );
 
         server.addResource(
+            "/config",
+            MethodGet,
+            handleConfig
+        );
+
+        server.addResource(
             "/relay",
             MethodGet | MethodPut,
             handleRelay
@@ -132,7 +158,7 @@ namespace coap_server {
 
         char buffer[32];
 
-        snprintf(buffer, sizeof(buffer), "{\"power_w\": %.2f}", power_mW / 1000.0f);
+        snprintf(buffer, sizeof(buffer), "{\"power_w\": %.6f}", power_mW / 1000.0f);
 
         Serial.printf("[Observe] Payload: %s\n", buffer);
 

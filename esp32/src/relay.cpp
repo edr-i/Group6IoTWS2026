@@ -2,7 +2,7 @@
 #include "relay.h"
 
 namespace relay {
-    constexpr uint8_t RELAY_PIN = 2;
+    constexpr uint8_t RELAY_PIN = 25;
 
     bool relay_state = false;
 
