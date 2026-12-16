@@ -91,3 +91,31 @@ current sensor or relay to any mains conductor. Future current measurements
 will use an INA219 on a low-voltage bench supply or metering provided by a
 ready-made, certified smart plug. Any switching demo will use a low-voltage
 load (or this LED stand-in).
+
+# Finding the ESP32 IP Address (Ubuntu)
+
+### Step 1: Identify the local network
+
+Run:
+
+```bash
+ip route
+```
+
+Note the local subnet, e.g. `172.20.10.0/28`, and your laptop's IP address (`src`).
+
+### Step 2: Scan for connected devices
+
+Install Nmap if necessary:
+
+```bash
+sudo apt install nmap
+```
+
+Scan the local network:
+
+```bash
+sudo nmap -sn 172.20.10.0/28
+```
+
+The output lists discovered devices and their IP addresses. Use the ESP32's IP address for CoAP communication.

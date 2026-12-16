@@ -55,13 +55,13 @@ void loop() {
 
         sensor::Measurements data = sensor::read();
 
-        Serial.printf(
-            "[Current debug] current=%.2f mA (%.4f A), voltage=%.3f V, power=%.2f mW\n",
-            data.current,
-            data.current / 1000.0f,
-            data.voltage,
-            data.power
-        );
+        // Serial.printf(
+        //     "[Current debug] current=%.2f mA (%.4f A), voltage=%.3f V, power=%.2f mW\n",
+        //     data.current,
+        //     data.current / 1000.0f,
+        //     data.voltage,
+        //     data.power
+        // );
 
         sensor::updateEnergy(data, deltaTime);
 
